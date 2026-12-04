@@ -43,13 +43,15 @@ interface VapiToolsRequest {
 }
 
 export async function POST(req: NextRequest) {
-  // Enforced once a secret exists — see /api/vapi/webhook for the rollout note.
+  // Fail closed — see /api/vapi/webhook.
   const secret = req.headers.get("x-vapi-secret") || req.headers.get("x-webhook-secret");
   const auth = await verifyWebhookSecret(secret);
 
   if (auth === "not_configured") {
-    console.error("[tools] webhook_secret not configured — accepting WITHOUT verification");
-  } else if (auth === "unauthorized") {
+    console.error("[tools] no webhook_secret in app_secrets — refusing every request");
+    return NextResponse.json({ error: "webhook_secret_not_configured" }, { status: 503 });
+  }
+  if (auth === "unauthorized") {
     console.warn("[tools] rejected: x-vapi-secret missing or wrong");
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }

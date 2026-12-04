@@ -161,9 +161,12 @@ same change that sets the secret on both sides. Order:
    dashboard.
 4. Swap RLS policies and revoke writes. Verify with two tenants.
 5. Private bucket + signed recording URLs.
-6. Write `webhook_secret` into `app_secrets`, `PATCH` both Vapi assistants with
-   the same value, then ship the strict fail-closed webhook check and confirm
-   with a real call.
+6. Write `webhook_secret` into `app_secrets`, `PATCH` every Vapi assistant that
+   points at this app with the same value, then ship the strict fail-closed
+   webhook check and confirm with a real call.
+
+Vapi never returns a stored secret — only `isServerUrlSecretSet` — so
+"did the PATCH take?" is answered by that flag, not by comparing values.
 
 Each step is independently revertible: code by `git revert`, SQL by a
 down-migration that restores the five demo policies.
