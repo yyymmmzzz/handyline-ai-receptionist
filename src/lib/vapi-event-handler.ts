@@ -1,6 +1,6 @@
 import { getServiceClient } from "./supabase";
-import { getDefaultBoss, getBossByCountry, createOrUpdateWorkOrder, detectCountryFromPhone } from "./order";
-import type { VapiWebhookPayload } from "./types";
+import { getBossByPhoneNumber, getBossByVapiAssistantId, createOrUpdateWorkOrder, detectCountryFromPhone } from "./order";
+import type { Boss, VapiWebhookPayload } from "./types";
 
 /**
  * Shared Vapi event handlers — used by both /api/vapi/webhook and
@@ -11,12 +11,42 @@ import type { VapiWebhookPayload } from "./types";
  * still points at /api/vapi/tools (legacy config). If Vapi ever
  * changes which URL events go to, the other route will catch them.
  *
- * Multi-region: when a call comes in, we detect the country from the
- * customer's phone number prefix and use the matching country's boss.
- * If no country-specific boss is configured, fall back to default (US).
+ * Tenant resolution: the boss comes from the Vapi assistant that took the
+ * call, or failing that from the number that was dialed. The caller's country
+ * prefix is NOT a tenant key — two US merchants both answer +1 — and there is
+ * no "default boss" fallback any more.
  */
 
 type DataSource = "production" | "test" | "demo";
+
+/**
+ * Which tenant does this call belong to? Null when it cannot be attributed,
+ * in which case the event is still logged (with a null boss_id, visible to
+ * admin only) but no business action runs.
+ */
+async function resolveBossForCall(message: VapiWebhookPayload["message"]): Promise<Boss | null> {
+  const assistantId =
+    message.call?.assistantId ?? (message as { assistant?: { id?: string } }).assistant?.id ?? null;
+
+  if (assistantId) {
+    const byAssistant = await getBossByVapiAssistantId(assistantId);
+    if (byAssistant) return byAssistant;
+    console.warn(`[vapi] No boss owns assistant ${assistantId}`);
+  }
+
+  const dialed =
+    (message as { phoneNumber?: { number?: string } }).phoneNumber?.number ??
+    (message.call as { phoneNumber?: { number?: string } } | undefined)?.phoneNumber?.number ??
+    null;
+
+  if (dialed) {
+    const byNumber = await getBossByPhoneNumber(dialed);
+    if (byNumber) return byNumber;
+    console.warn(`[vapi] No boss owns dialed number ${dialed}`);
+  }
+
+  return null;
+}
 
 export async function handleVapiEvent(
   payload: VapiWebhookPayload,
@@ -26,25 +56,35 @@ export async function handleVapiEvent(
   const eventType = message.type;
   const callId = message.call?.id;
 
-  // Log every event to call_events for debugging — both routes share this
+  const boss = await resolveBossForCall(message);
+
+  // Log every event to call_events for debugging — both routes share this.
+  // Unattributable events are kept with a null boss_id so nothing is lost,
+  // and the tenant policies keep them out of every merchant's view.
   try {
     const supabase = getServiceClient();
     await supabase.from("call_events").insert({
       vapi_call_id: callId || null,
       event_type: eventType,
+      boss_id: boss?.id ?? null,
       payload: payload as unknown,
     });
   } catch (err) {
     console.error(`[vapi] Failed to log ${eventType} event:`, err);
   }
 
+  if (!boss) {
+    console.error(`[vapi] Cannot attribute ${eventType} (call ${callId ?? "?"}) to a tenant — no business action`);
+    return { handled: false, note: "unattributable_tenant" };
+  }
+
   if (eventType === "end-of-call-report") {
-    await handleEndOfCall(message, dataSource);
+    await handleEndOfCall(boss, message, dataSource);
     return { handled: true };
   }
 
   if (eventType === "status-update") {
-    await handleStatusUpdate(message, dataSource);
+    await handleStatusUpdate(boss, message, dataSource);
     return { handled: true };
   }
 
@@ -56,25 +96,8 @@ export async function handleVapiEvent(
   return { handled: true, note: `event_type=${eventType} logged but no business action` };
 }
 
-/**
- * Look up the boss based on the customer's phone number country prefix.
- * For multi-region, this picks the US / SG / MY / ID boss accordingly.
- */
-async function pickBossForCall(message: VapiWebhookPayload["message"]) {
-  const customerNumber = message.call?.customer?.number;
-  // Also check the dialed (Vapi) number as fallback — when Vapi sends
-  // end-of-call-report, the customer's number is usually present, but
-  // for some flows (outbound) only the Vapi number is available.
-  const vapiNumber = (message as { phoneNumber?: { number?: string } }).phoneNumber?.number;
-  const candidate = customerNumber || vapiNumber;
-  const country = detectCountryFromPhone(candidate);
-  if (country) {
-    return getBossByCountry(country);
-  }
-  return getDefaultBoss();
-}
-
 async function handleEndOfCall(
+  boss: Boss,
   message: VapiWebhookPayload["message"],
   dataSource: DataSource,
 ): Promise<void> {
@@ -84,11 +107,6 @@ async function handleEndOfCall(
     return;
   }
 
-  const boss = await pickBossForCall(message);
-  if (!boss) {
-    console.error("[vapi] No boss configured — cannot create work order");
-    return;
-  }
   const customerNumber = message.call?.customer?.number;
   const country = detectCountryFromPhone(customerNumber);
   if (country && boss.country && boss.country !== country) {
@@ -104,10 +122,11 @@ async function handleEndOfCall(
     .update({ work_order_id: order.id })
     .eq("vapi_call_id", callId);
 
-  console.log(`[vapi] Work order ${order.id} (${order.ai_decision}) created/updated for call ${callId} (country=${boss.country || "US"})`);
+  console.log(`[vapi] Work order ${order.id} (${order.ai_decision}) created/updated for call ${callId} (boss=${boss.company_name})`);
 }
 
 async function handleStatusUpdate(
+  boss: Boss,
   message: VapiWebhookPayload["message"],
   dataSource: DataSource,
 ): Promise<void> {
@@ -124,9 +143,6 @@ async function handleStatusUpdate(
       .single();
 
     if (!existing) {
-      const boss = await pickBossForCall(message);
-      if (!boss) return;
-
       const customerNumber = message.call?.customer?.number || "";
       const country = detectCountryFromPhone(customerNumber) || boss.country || "US";
       const { data, error } = await supabase
@@ -147,7 +163,7 @@ async function handleStatusUpdate(
       if (error) {
         console.error("[vapi] Failed to create placeholder order:", error);
       } else {
-        console.log(`[vapi] Placeholder work order ${data.id} created for call ${callId} (country=${country})`);
+        console.log(`[vapi] Placeholder work order ${data.id} created for call ${callId} (boss=${boss.company_name})`);
       }
     }
   }

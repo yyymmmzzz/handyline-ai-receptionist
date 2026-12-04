@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
+import { getSessionUser } from "@/lib/auth";
 
 /**
  * GET /api/human-line/status
@@ -37,24 +38,39 @@ async function twilioJson(path: string): Promise<{ status: number; body: any }> 
 }
 
 export async function GET() {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
+  if (user.role !== "admin" && !user.bossId) {
+    return NextResponse.json({ ok: false, error: "no_tenant" }, { status: 403 });
+  }
+
   try {
     const supabase = getServiceClient();
 
-    const { data: bosses, error } = await supabase
+    // An owner sees their own line and their own calls; admin sees every tenant.
+    let bossQuery = supabase
       .from("bosses")
       .select(
         "id, company_name, country, phone, human_line_enabled, human_line_number, human_answer_phone, human_line_ring_seconds, human_line_fallback",
       )
       .order("company_name");
+    if (user.role !== "admin") bossQuery = bossQuery.eq("id", user.bossId as string);
+
+    const { data: bosses, error } = await bossQuery;
 
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
-    const { data: calls } = await supabase
+    let callQuery = supabase
       .from("work_orders")
       .select("id, call_type, human_answered, recording_url, human_minutes, created_at")
       .eq("call_type", "human");
+    if (user.role !== "admin") callQuery = callQuery.eq("boss_id", user.bossId as string);
+
+    const { data: calls } = await callQuery;
 
     const humanCalls = calls || [];
 

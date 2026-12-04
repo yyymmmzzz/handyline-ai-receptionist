@@ -21,6 +21,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
+import RecordingPlayer from "@/components/RecordingPlayer";
 import { formatDateTime, relativeTime } from "@/lib/utils";
 import type { WorkOrder, MeetingMinutes } from "@/lib/types";
 
@@ -331,11 +332,7 @@ function CallCard({
           {/* Recording */}
           <div>
             <div className="text-xs font-semibold text-slate-500 uppercase mb-1">Recording</div>
-            {call.recording_url ? (
-              <audio controls src={call.recording_url} className="w-full" />
-            ) : (
-              <div className="text-sm text-slate-400">No recording file for this call.</div>
-            )}
+            <RecordingPlayer orderId={call.id} hasRecording={!!call.recording_url} />
           </div>
 
           {/* AI minutes */}

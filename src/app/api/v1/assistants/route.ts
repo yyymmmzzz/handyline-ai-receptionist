@@ -15,6 +15,7 @@
  * the assistant per call.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,16 @@ interface CountryAssistant {
 }
 
 export async function GET(req: NextRequest) {
+  // Admin only: this hands out Vapi assistant IDs, which used to be readable
+  // by anyone who knew the URL.
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (user.role !== "admin") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
   // List all known country → assistant mappings
   const mappings: CountryAssistant[] = [
     {

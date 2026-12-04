@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
-import { getDefaultBoss, createOrUpdateWorkOrder } from "@/lib/order";
+import { getFirstBossForDevTools, createOrUpdateWorkOrder } from "@/lib/order";
 
 /**
  * POST /api/dev/simulate-call
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   const customerNumber = body.customerNumber || `+1713${Math.floor(5550000 + Math.random() * 9999)}`;
   const customerName = body.customerName || "Test Customer";
 
-  const boss = await getDefaultBoss();
+  const boss = await getFirstBossForDevTools();
   if (!boss) {
     return NextResponse.json(
       { error: "no_boss_found", hint: "Seed the database first (POST /api/dev/seed or run SQL seed)" },

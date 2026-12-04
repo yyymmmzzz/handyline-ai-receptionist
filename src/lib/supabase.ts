@@ -25,23 +25,8 @@ export function getServiceClient(): SupabaseClient {
 
 // Browser-side Supabase client (uses anon key, RLS applies).
 // Safe to import in Client Components.
-let _browserClient: SupabaseClient | null = null;
-
-export function getBrowserClient(): SupabaseClient {
-  if (_browserClient) return _browserClient;
-
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!url || !key) {
-    throw new Error(
-      "Missing Supabase env vars. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local",
-    );
-  }
-
-  _browserClient = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  return _browserClient;
-}
+//
+// Re-exported from ./supabase-browser so existing call sites keep working.
+// The implementation moved because the session now has to live in cookies for
+// middleware and route handlers to see the same identity.
+export { getBrowserClient } from "./supabase-browser";

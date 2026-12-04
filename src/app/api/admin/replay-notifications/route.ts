@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
-import { getDefaultBoss } from "@/lib/order";
 import { notifyBossOfNewOrder, notifyBossOfMissedJobs } from "@/lib/notify";
-import type { WorkOrder } from "@/lib/types";
+import type { Boss, WorkOrder } from "@/lib/types";
 
 /**
  * POST /api/admin/replay-notifications
@@ -156,16 +155,43 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, mode: "apply", sent: 0, jobs: [] });
     }
 
-    const boss = await getDefaultBoss();
-    if (!boss) {
-      return NextResponse.json({ error: "no_boss" }, { status: 500 });
+    // Every job is delivered to ITS OWN boss. The old version sent the whole
+    // backlog to whichever boss happened to be first in the table.
+    const byBoss = new Map<string, WorkOrder[]>();
+    for (const order of selected) {
+      const bossId = order.boss_id;
+      if (!bossId) {
+        console.error(`[replay] order ${order.id} has no boss_id — skipping`);
+        continue;
+      }
+      const group = byBoss.get(bossId) ?? [];
+      group.push(order);
+      byBoss.set(bossId, group);
     }
 
-    if (digest) {
-      await notifyBossOfMissedJobs(boss, selected);
-    } else {
-      for (const o of selected) {
-        await notifyBossOfNewOrder(boss, o);
+    const { data: bossRows, error: bErr } = await supabase
+      .from("bosses")
+      .select("*")
+      .in("id", [...byBoss.keys()]);
+
+    if (bErr) {
+      return NextResponse.json({ error: bErr.message }, { status: 500 });
+    }
+
+    const bossById = new Map((bossRows ?? []).map((b) => [b.id as string, b as Boss]));
+
+    for (const [bossId, group] of byBoss) {
+      const boss = bossById.get(bossId);
+      if (!boss) {
+        console.error(`[replay] boss ${bossId} not found — skipping ${group.length} job(s)`);
+        continue;
+      }
+      if (digest) {
+        await notifyBossOfMissedJobs(boss, group);
+      } else {
+        for (const order of group) {
+          await notifyBossOfNewOrder(boss, order);
+        }
       }
     }
 

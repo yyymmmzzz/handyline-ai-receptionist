@@ -16,6 +16,7 @@
  * (saved as tests/singlish-eval/{id}.mp3 with tests/singlish-eval/{id}.txt ground truth).
  */
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,14 @@ const REFERENCE_BENCHMARKS: EvalResult[] = [
 ];
 
 export async function GET() {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (user.role !== "admin") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
   return NextResponse.json({
     status: "ready",
     message: "Benchmarks are reference values from published research. To run live benchmark, POST with test audio files in tests/singlish-eval/.",
@@ -78,6 +87,14 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (user.role !== "admin") {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
   // Real benchmark — would need to:
   // 1. Read audio files from /tests/singlish-eval/{id}.mp3
   // 2. Read ground truth from /tests/singlish-eval/{id}.txt

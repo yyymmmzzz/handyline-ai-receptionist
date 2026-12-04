@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import Link from "next/link";
+import HeaderUser from "@/components/HeaderUser";
 
 export const metadata: Metadata = {
   title: "HandyLine AI — Receptionist Dashboard",
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     </Link>
                   </nav>
                 </div>
+                <HeaderUser />
               </div>
             </div>
           </header>

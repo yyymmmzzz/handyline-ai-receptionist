@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
 import { placeEmergencyCall } from "@/lib/emergency-call";
-import { getDefaultBoss } from "@/lib/order";
 import { notifyBossOfNewOrder } from "@/lib/notify";
+import type { Boss } from "@/lib/types";
 
 /**
  * Cron endpoint — retry emergency outbound calls for unanswered urgent jobs.
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   const cutoff = new Date(Date.now() - retryIntervalMin * 60 * 1000).toISOString();
   const { data: candidates, error: qErr } = await supabase
     .from("work_orders")
-    .select("id, customer_name, customer_phone, issue_type, issue_details, summary, outbound_attempts, last_outbound_at")
+    .select("id, boss_id, customer_name, customer_phone, issue_type, issue_details, summary, outbound_attempts, last_outbound_at")
     .eq("ai_decision", "urgent")
     .eq("status", "urgent")
     .lt("outbound_attempts", maxAttempts)
@@ -79,14 +79,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ retried: 0, candidates: 0 });
   }
 
-  const boss = await getDefaultBoss();
-  if (!boss) {
-    return NextResponse.json({ error: "no_boss" }, { status: 500 });
+  // Each order is retried against ITS OWN boss. Calling one merchant's phone
+  // about another merchant's job was the failure mode of the old
+  // getDefaultBoss() version.
+  const bossIds = [...new Set(candidates.map((c) => c.boss_id).filter(Boolean))] as string[];
+  const { data: bossRows, error: bErr } = await supabase.from("bosses").select("*").in("id", bossIds);
+
+  if (bErr) {
+    console.error("[cron] Failed to load bosses:", bErr);
+    return NextResponse.json({ error: "boss_lookup_failed" }, { status: 500 });
   }
+
+  const bossById = new Map((bossRows ?? []).map((b) => [b.id as string, b as Boss]));
 
   const results: Array<{ orderId: string; callId: string | null; attempts: number; fellBackToSms: boolean }> = [];
 
   for (const order of candidates) {
+    const boss = bossById.get(order.boss_id as string);
+    if (!boss) {
+      console.error(`[cron] order ${order.id} has no resolvable boss — skipping`);
+      continue;
+    }
+
     const nextAttempts = (order.outbound_attempts || 0) + 1;
     const result = await placeEmergencyCall(
       { phone: boss.phone, owner_name: boss.owner_name },

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleVapiEvent } from "@/lib/vapi-event-handler";
+import { verifyWebhookSecret } from "@/lib/webhook-secret";
 import type { VapiWebhookPayload } from "@/lib/types";
 
 /**
@@ -30,19 +31,26 @@ function normalizePayload(body: unknown): VapiWebhookPayload {
 }
 
 export async function POST(req: NextRequest) {
-  // Verify webhook secret (header set by Vapi when serverUrlSecret is configured).
-  // We accept missing header as a fallback because:
-  //   1. Older Vapi configurations may not send the header even if secret is set
-  //   2. If Vapi account is misconfigured, we still want to log the event for debugging
-  //   3. Vercel serverUrl is itself secret (only Vapi knows it)
-  // For higher security in production, lock this down to require the header.
+  // Verification is enforced the moment a secret exists in app_secrets.
+  //
+  // The old check was `if (WEBHOOK_SECRET && secret && secret !== WEBHOOK_SECRET)`,
+  // which accepted every request when the header was missing and accepted
+  // every request at all when the variable was unset. Anyone who knew the URL
+  // could write fake calls into a tenant.
+  //
+  // Rollout note: Vapi only starts sending `x-vapi-secret` once the
+  // assistant's serverUrlSecret is set, so this route must not reject real
+  // calls before that happens. The secret row and the assistant are
+  // configured together, and the strict variant — refuse everything when no
+  // secret is configured — ships in the same change that sets them.
   const secret = req.headers.get("x-vapi-secret") || req.headers.get("x-webhook-secret");
-  if (process.env.WEBHOOK_SECRET && secret && secret !== process.env.WEBHOOK_SECRET) {
-    console.warn("[webhook] Invalid secret — header did not match WEBHOOK_SECRET");
+  const auth = await verifyWebhookSecret(secret);
+
+  if (auth === "not_configured") {
+    console.error("[webhook] webhook_secret not configured — accepting WITHOUT verification");
+  } else if (auth === "unauthorized") {
+    console.warn("[webhook] rejected: x-vapi-secret missing or wrong");
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  if (process.env.WEBHOOK_SECRET && !secret) {
-    console.warn("[webhook] No x-vapi-secret header (Vapi not configured with serverUrlSecret?) — accepting anyway");
   }
 
   let payload: VapiWebhookPayload;

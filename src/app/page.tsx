@@ -1,11 +1,18 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
 import { decisionLabel, decisionColor, statusLabel, statusColor, relativeTime, formatDateTime, aiQualityLabel, notificationErrorLabel } from "@/lib/utils";
 import type { WorkOrder, NotificationRecord } from "@/lib/types";
+
+interface Me {
+  role: "owner" | "admin";
+  bossId: string | null;
+  companyName: string | null;
+  bosses: { id: string; companyName: string }[];
+}
 
 type DataSource = "demo" | "production" | "test";
 type StatusFilter = "all" | "urgent" | "pending" | "callback";
@@ -26,7 +33,14 @@ const SOURCE_BADGE: Record<DataSource, { label: string; classes: string; emoji: 
 };
 
 function DashboardPageInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const [me, setMe] = useState<Me | null>(null);
+
+  // RLS already scopes an owner to their own tenant. Only an admin can narrow
+  // further with ?boss=<id>; an owner asking for someone else's tenant is
+  // ignored rather than trusted.
+  const bossFilter = me?.role === "admin" ? searchParams.get("boss") : null;
   // Allow ?country=us|my|all (case-insensitive) to set initial filter.
   // Default (no param or unknown) = show all countries.
   const initialCountry: CountryFilter = (() => {
@@ -55,6 +69,16 @@ function DashboardPageInner() {
   );
 
   useEffect(() => {
+    fetch("/api/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: Me | null) => setMe(data))
+      .catch(() => setMe(null));
+  }, []);
+
+  useEffect(() => {
+    // Wait for the identity: the admin tenant filter depends on it.
+    if (!me) return;
+
     const supabase = getBrowserClient();
 
     let query = supabase
@@ -62,6 +86,7 @@ function DashboardPageInner() {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(200);
+    if (bossFilter) query = query.eq("boss_id", bossFilter);
     if (countryFilter === "US") query = query.or("country.eq.US,country.is.null");
     else if (countryFilter === "MY") query = query.eq("country", "MY");
     // "all" → no filter, returns all countries
@@ -77,12 +102,17 @@ function DashboardPageInner() {
 
     // Subscribe to realtime updates — use a unique channel name per mount
     // to avoid the "postgres_changes after subscribe()" error in React strict mode
-    const channelName = `work_orders_${countryFilter}_${Math.random().toString(36).slice(2, 10)}`;
+    const channelName = `work_orders_${countryFilter}_${bossFilter ?? "all"}_${Math.random().toString(36).slice(2, 10)}`;
     const channel = supabase
       .channel(channelName)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "work_orders" },
+        {
+          event: "*",
+          schema: "public",
+          table: "work_orders",
+          ...(bossFilter ? { filter: `boss_id=eq.${bossFilter}` } : {}),
+        },
         (payload) => {
           if (payload.eventType === "INSERT") {
             setOrders((prev) => [payload.new as WorkOrder, ...prev]);
@@ -100,7 +130,7 @@ function DashboardPageInner() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [me, bossFilter]);
 
   // Read the delivery log back.
   //
@@ -113,21 +143,25 @@ function DashboardPageInner() {
   // undelivered depends on its LATEST attempt, not on whether it ever
   // failed. A job that failed twice and then succeeded was delivered.
   useEffect(() => {
+    if (!me) return;
+
     const supabase = getBrowserClient();
-    supabase
+    let query = supabase
       .from("notifications")
       .select("id, work_order_id, channel, recipient, message, status, error, created_at")
       .not("work_order_id", "is", null)
       .order("created_at", { ascending: false })
-      .limit(1000)
-      .then(({ data, error }) => {
+      .limit(1000);
+    if (bossFilter) query = query.eq("boss_id", bossFilter);
+
+    query.then(({ data, error }) => {
         if (error) {
           console.error("[dashboard] Failed to load notifications:", error);
           return;
         }
         setNotifications((data || []) as NotificationRecord[]);
       });
-  }, []);
+  }, [me, bossFilter]);
 
   // Delivery state per job. `sent` is sticky: once the boss has been told
   // about a job, later failures do not undo that. The banner asks "did the
@@ -224,6 +258,29 @@ function DashboardPageInner() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+      {me?.role === "admin" && (
+        <div className="mb-4 flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm">
+          <span className="text-gray-500">Tenant</span>
+          <select
+            value={bossFilter ?? ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              router.push(value ? `/?boss=${value}` : "/");
+            }}
+            className="rounded border border-gray-300 px-2 py-1 text-sm"
+          >
+            <option value="">All tenants</option>
+            {me.bosses.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.companyName}
+              </option>
+            ))}
+          </select>
+          <Link href="/admin" className="ml-auto text-gray-600 underline hover:text-gray-900">
+            Tenant list
+          </Link>
+        </div>
+      )}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Work Orders</h1>

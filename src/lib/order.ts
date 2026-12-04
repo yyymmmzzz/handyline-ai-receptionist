@@ -62,10 +62,15 @@ export async function upsertCustomer(
 }
 
 /**
- * Get the default boss (for the demo, there's only one).
- * In production, you'd look up the boss by the Vapi assistant_id or phone number.
+ * Dev tools only: the first boss row, whichever it is.
+ *
+ * This used to be `getDefaultBoss()` and it was the tenant resolver for every
+ * webhook, tool call and cron run. With more than one merchant that silently
+ * files tenant B's calls under tenant A, so production paths must never call
+ * it: they resolve the tenant from the Vapi assistant ID or the dialed number
+ * and reject when neither matches.
  */
-export async function getDefaultBoss(): Promise<Boss | null> {
+export async function getFirstBossForDevTools(): Promise<Boss | null> {
   const supabase = getServiceClient();
   const { data, error } = await supabase.from("bosses").select("*").limit(1).single();
 
@@ -97,34 +102,35 @@ export async function getBossByVapiAssistantId(assistantId: string | null | unde
 }
 
 /**
- * Look up the boss for a given country code (US / SG / MY / ID / ...).
- * Returns the first boss row matching the country. Falls back to
- * getDefaultBoss() (US) if no country-specific boss exists yet.
+ * Look up the boss that owns a dialed number — either the AI line
+ * (twilio_phone_number) or the human-answering line (human_line_number).
  *
- * Multi-region routing: when a Vapi call comes in, we detect the country
- * from the customer phone number prefix and use the matching boss. v1
- * supports 1 boss per country; future: load balance across multiple bosses
- * in the same country via boss_routing_rules.
+ * Second choice after the assistant ID: it is exact, whereas the caller's
+ * country prefix is not (two US merchants share +1).
  */
-export async function getBossByCountry(country: string | null | undefined): Promise<Boss | null> {
-  if (!country) return getDefaultBoss();
+export async function getBossByPhoneNumber(phone: string | null | undefined): Promise<Boss | null> {
+  if (!phone) return null;
   const supabase = getServiceClient();
-  const { data, error } = await supabase
+
+  const { data: aiLine, error: aiError } = await supabase
     .from("bosses")
     .select("*")
-    .eq("country", country)
-    .limit(1)
+    .eq("twilio_phone_number", phone)
     .maybeSingle();
+  if (aiError) {
+    console.error(`[order] getBossByPhoneNumber(${phone}) ai-line lookup failed:`, aiError);
+  }
+  if (aiLine) return aiLine as Boss;
 
-  if (error) {
-    console.error(`[order] getBossByCountry(${country}) failed:`, error);
-    return getDefaultBoss();
+  const { data: humanLine, error: humanError } = await supabase
+    .from("bosses")
+    .select("*")
+    .eq("human_line_number", phone)
+    .maybeSingle();
+  if (humanError) {
+    console.error(`[order] getBossByPhoneNumber(${phone}) human-line lookup failed:`, humanError);
   }
-  if (!data) {
-    console.warn(`[order] No boss for country=${country}, falling back to default (US)`);
-    return getDefaultBoss();
-  }
-  return data as Boss;
+  return (humanLine as Boss) || null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDefaultBoss, getBossByCountry, getBossByVapiAssistantId, detectCountryFromPhone } from "@/lib/order";
+import { getBossByPhoneNumber, getBossByVapiAssistantId } from "@/lib/order";
+import { verifyWebhookSecret } from "@/lib/webhook-secret";
 import { validateService, getPriceQuote, checkTrade } from "@/lib/validation";
 import type {
   AIDecision,
@@ -42,9 +43,14 @@ interface VapiToolsRequest {
 }
 
 export async function POST(req: NextRequest) {
-  // Verify webhook secret
+  // Enforced once a secret exists — see /api/vapi/webhook for the rollout note.
   const secret = req.headers.get("x-vapi-secret") || req.headers.get("x-webhook-secret");
-  if (process.env.WEBHOOK_SECRET && secret && secret !== process.env.WEBHOOK_SECRET) {
+  const auth = await verifyWebhookSecret(secret);
+
+  if (auth === "not_configured") {
+    console.error("[tools] webhook_secret not configured — accepting WITHOUT verification");
+  } else if (auth === "unauthorized") {
+    console.warn("[tools] rejected: x-vapi-secret missing or wrong");
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
@@ -78,9 +84,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ results: [] });
   }
 
-  // Pick boss — prefer exact match by Vapi assistant ID, then country, then default
+  // Pick the tenant: the assistant that took the call, else the number that was
+  // dialed. No country fallback and no "default boss" — a tool call that
+  // cannot be attributed must not be answered with another merchant's prices.
   const assistantId = body.message.call?.assistantId;
-  const customerNumber = body.message.call?.customer?.number;
+  const dialed = (body.message as { phoneNumber?: { number?: string } }).phoneNumber?.number ?? null;
 
   let boss: Boss | null = null;
   let bossSource = "unknown";
@@ -88,23 +96,13 @@ export async function POST(req: NextRequest) {
     boss = await getBossByVapiAssistantId(assistantId);
     if (boss) bossSource = `assistant(${assistantId.slice(0, 8)})`;
   }
-  if (!boss) {
-    const country = detectCountryFromPhone(customerNumber);
-    if (country) {
-      boss = await getBossByCountry(country);
-      if (boss) bossSource = `country(${country})`;
-    }
+  if (!boss && dialed) {
+    boss = await getBossByPhoneNumber(dialed);
+    if (boss) bossSource = `number(${dialed})`;
   }
   if (!boss) {
-    boss = await getDefaultBoss();
-    if (boss) bossSource = "default";
-  }
-  if (!boss) {
-    console.error("[tools] No boss configured");
-    return NextResponse.json(
-      { error: "no_boss_configured" },
-      { status: 500 },
-    );
+    console.error("[tools] Cannot attribute tool call to a tenant", { assistantId, dialed });
+    return NextResponse.json({ error: "no_tenant_for_call" }, { status: 404 });
   }
   console.log(`[tools] Boss via ${bossSource}: ${boss.company_name} (${boss.country})`);
 

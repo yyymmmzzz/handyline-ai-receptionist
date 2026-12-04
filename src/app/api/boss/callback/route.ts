@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase";
+import { getSessionUser } from "@/lib/auth";
 import { initiateCallback } from "@/lib/notify";
 
 /**
@@ -11,6 +12,11 @@ import { initiateCallback } from "@/lib/notify";
  * Body: { workOrderId: string }
  */
 export async function POST(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   let body: { workOrderId?: string };
   try {
     body = await req.json();
@@ -35,6 +41,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "work_order_not_found" }, { status: 404 });
     }
 
+    // An owner may only act on their own jobs. This route sends an SMS, so an
+    // unauthenticated caller could otherwise make us text any boss.
+    if (user.role !== "admin" && order.boss_id !== user.bossId) {
+      return NextResponse.json({ error: "work_order_not_found" }, { status: 404 });
+    }
+
     await initiateCallback(order);
 
     return NextResponse.json({ ok: true });
@@ -53,6 +65,11 @@ export async function POST(req: NextRequest) {
  * Body: { workOrderId: string, status: 'confirmed' | 'rejected' | 'completed' | 'cancelled' }
  */
 export async function PATCH(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   let body: { workOrderId?: string; status?: string };
   try {
     body = await req.json();
@@ -72,6 +89,20 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const supabase = getServiceClient();
+
+    const { data: order } = await supabase
+      .from("work_orders")
+      .select("id, boss_id")
+      .eq("id", workOrderId)
+      .maybeSingle();
+
+    if (!order) {
+      return NextResponse.json({ error: "work_order_not_found" }, { status: 404 });
+    }
+    if (user.role !== "admin" && order.boss_id !== user.bossId) {
+      return NextResponse.json({ error: "work_order_not_found" }, { status: 404 });
+    }
+
     const updateData: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
     if (status === "confirmed") {
       updateData.confirmed_at = new Date().toISOString();

@@ -39,7 +39,10 @@ const DOWNLOAD_TIMEOUT_MS = 20_000;
 const MAX_BYTES = 25 * 1024 * 1024; // 25 MB — a 10-minute call is well under this
 
 function storagePathFor(callId: string): string {
-  return `${BUCKET}/${callId}.wav`;
+  // Object key INSIDE the bucket. Prefixing the bucket name here (as this used
+  // to) wrote to a folder that the URL did not point at, so every recording
+  // persisted by the live path 404'd.
+  return `${callId}.wav`;
 }
 
 /**
@@ -51,10 +54,13 @@ export function isPermanentRecording(url: string | null | undefined): boolean {
   return url.includes("/storage/v1/object/") || url.includes(`/${BUCKET}/`);
 }
 
-function publicUrlFor(path: string): string {
+function objectUrlFor(path: string): string {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!base) throw new Error("NEXT_PUBLIC_SUPABASE_URL not set");
-  return `${base}/storage/v1/object/public/${path}`;
+  // Deliberately not the /public/ form: the bucket is private, and this value
+  // is only ever a reference. /api/recordings/[orderId] turns it into a signed
+  // URL after checking the caller's tenant.
+  return `${base}/storage/v1/object/${BUCKET}/${path}`;
 }
 
 async function downloadBuffer(url: string): Promise<Buffer> {
@@ -100,7 +106,7 @@ export async function persistRecording(
     const exists = await storageHasObject(supabaseUrl, serviceKey, path);
     if (exists) {
       console.log(`[recording] Already stored, skipping download for ${callId}`);
-      return publicUrlFor(path);
+      return objectUrlFor(path);
     }
 
     const buf = await downloadBuffer(recordingUrl);
@@ -116,7 +122,7 @@ export async function persistRecording(
     }
 
     await uploadObject(supabaseUrl, serviceKey, path, buf);
-    const url = publicUrlFor(path);
+    const url = objectUrlFor(path);
     console.log(`[recording] Persisted ${callId} (${Math.round(buf.length / 1024)} KB) → ${url}`);
     return url;
   } catch (err) {
@@ -134,12 +140,12 @@ async function storageHasObject(
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const { data, error } = await supabase.storage.from(BUCKET).list(path.split("/")[0], {
-    limit: 1000,
+  const { data, error } = await supabase.storage.from(BUCKET).list("", {
+    limit: 1,
+    search: path,
   });
   if (error) throw new Error(error.message);
-  const name = path.split("/").pop();
-  return !!data?.some((f) => f.name === name);
+  return !!data?.some((f) => f.name === path);
 }
 
 async function uploadObject(

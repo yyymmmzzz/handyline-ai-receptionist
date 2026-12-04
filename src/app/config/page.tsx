@@ -4,54 +4,104 @@ import { useEffect, useState } from "react";
 import { getBrowserClient } from "@/lib/supabase";
 import type { Boss } from "@/lib/types";
 
+interface Me {
+  role: "owner" | "admin";
+  bossId: string | null;
+  bosses: { id: string; companyName: string }[];
+}
+
 export default function ConfigPage() {
   const [boss, setBoss] = useState<Boss | null>(null);
+  const [targetBossId, setTargetBossId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getBrowserClient()
-      .from("bosses")
-      .select("*")
-      .limit(1)
-      .single()
-      .then(({ data, error }) => {
-        if (error) {
-          console.error("[config] load failed:", error);
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const meRes = await fetch("/api/me");
+        if (!meRes.ok) {
+          if (!cancelled) setLoading(false);
+          return;
+        }
+        const me: Me = await meRes.json();
+
+        // An owner only ever sees their own tenant. Admin picks one with
+        // ?boss=<id>, defaulting to the first tenant.
+        const requested = new URLSearchParams(window.location.search).get("boss");
+        const bossId =
+          me.role === "admin" ? (requested ?? me.bosses[0]?.id ?? null) : me.bossId;
+
+        if (!bossId) {
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
+        const { data, error: loadError } = await getBrowserClient()
+          .from("bosses")
+          .select("*")
+          .eq("id", bossId)
+          .maybeSingle();
+
+        if (cancelled) return;
+        if (loadError) {
+          console.error("[config] load failed:", loadError);
         } else {
           setBoss(data as Boss);
+          setTargetBossId(bossId);
         }
-        setLoading(false);
-      });
+      } catch (err) {
+        console.error("[config] load failed:", err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function save() {
     if (!boss) return;
     setSaving(true);
     setSaved(false);
+    setError(null);
     try {
-      const { error } = await getBrowserClient()
-        .from("bosses")
-        .update({
-          company_name: boss.company_name,
-          owner_name: boss.owner_name,
-          phone: boss.phone,
-          service_base_zip: boss.service_base_zip,
-          service_radius_miles: boss.service_radius_miles,
-          service_trades: boss.service_trades,
-          diagnostic_fee: boss.diagnostic_fee,
-          routing_mode: boss.routing_mode,
-          routing_ring_seconds: boss.routing_ring_seconds,
-          whitelist_numbers: boss.whitelist_numbers,
-          price_list: boss.price_list,
-        })
-        .eq("id", boss.id);
-      if (error) throw error;
+      const res = await fetch(
+        `/api/boss/config${targetBossId ? `?boss=${encodeURIComponent(targetBossId)}` : ""}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            company_name: boss.company_name,
+            owner_name: boss.owner_name,
+            phone: boss.phone,
+            service_base_zip: boss.service_base_zip,
+            service_radius_miles: boss.service_radius_miles,
+            service_trades: boss.service_trades,
+            diagnostic_fee: boss.diagnostic_fee,
+            routing_mode: boss.routing_mode,
+            routing_ring_seconds: boss.routing_ring_seconds,
+            whitelist_numbers: boss.whitelist_numbers,
+            price_list: boss.price_list,
+          }),
+        },
+      );
+
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
-      alert(`Save failed: ${err}`);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
@@ -62,7 +112,7 @@ export default function ConfigPage() {
   }
 
   if (!boss) {
-    return <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 py-12 text-gray-400">No boss configured. Run the SQL seed.</div>;
+    return <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8 py-12 text-gray-400">No settings available for this account.</div>;
   }
 
   const allTrades = ["plumbing", "electrical", "hvac", "handyman", "roofing", "general"];
@@ -254,6 +304,7 @@ export default function ConfigPage() {
             {saving ? "Saving..." : "Save changes"}
           </button>
           {saved && <span className="text-sm text-green-600">✓ Saved</span>}
+          {error && <span className="text-sm text-red-600">Save failed: {error}</span>}
         </div>
       </div>
 

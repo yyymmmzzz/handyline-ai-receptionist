@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { getBrowserClient } from "@/lib/supabase";
+import RecordingPlayer from "@/components/RecordingPlayer";
 import { decisionLabel, decisionColor, statusLabel, statusColor, formatDateTime, cn, aiQualityLabel, notificationErrorLabel } from "@/lib/utils";
 import type { WorkOrder, Boss, PricingBreakdown, NotificationRecord } from "@/lib/types";
 
@@ -471,7 +472,7 @@ export default function WorkOrderDetailPage() {
           {order.recording_url && (
             <div className="mb-3">
               <div className="text-xs font-medium text-gray-500 uppercase mb-1">Recording</div>
-              <audio controls src={order.recording_url} className="w-full" />
+              <RecordingPlayer orderId={order.id} hasRecording={!!order.recording_url} />
             </div>
           )}
           {order.transcript && order.transcript.length > 0 && (() => {

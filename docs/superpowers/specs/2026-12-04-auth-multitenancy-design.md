@@ -145,21 +145,25 @@ than accepting the request.
 ## Sequencing (this is the part that can break production)
 
 Both Vapi assistants currently have `serverUrlSecret = null`, so Vapi sends no
-secret header. Flipping the code to fail-closed before Vapi is configured would
-reject every real call. Order:
+secret header. Turning the webhook into a strict fail-closed check before Vapi
+is configured would reject every real call. So the webhook check ships in two
+stages: it enforces the moment a secret exists in `app_secrets`, and the
+strict variant — refuse everything when no secret is configured — ships in the
+same change that sets the secret on both sides. Order:
 
 1. Additive DB work only (users, columns, backfill, `app_secrets`, helper
    functions). Nothing changes for the running app.
 2. Create accounts: admin (Mimatt), Alex, H-Master has no email on file so it
    stays admin-only. Generate password-set links; **hand them to Mimatt to
    send** — customer contact is his job.
-3. Ship code: login, middleware, auth-aware clients, config route, admin list.
-   Middleware alone closes the public dashboard.
+3. Ship code: login, middleware, auth-aware clients, config route, admin list,
+   machine-path tenant resolution. Middleware alone closes the public
+   dashboard.
 4. Swap RLS policies and revoke writes. Verify with two tenants.
 5. Private bucket + signed recording URLs.
 6. Write `webhook_secret` into `app_secrets`, `PATCH` both Vapi assistants with
-   the same value, deploy fail-closed webhook auth, then confirm with a real
-   call.
+   the same value, then ship the strict fail-closed webhook check and confirm
+   with a real call.
 
 Each step is independently revertible: code by `git revert`, SQL by a
 down-migration that restores the five demo policies.
