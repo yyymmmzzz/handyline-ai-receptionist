@@ -1,5 +1,11 @@
 import { getServiceClient } from "./supabase";
-import { getBossByPhoneNumber, getBossByVapiAssistantId, createOrUpdateWorkOrder, detectCountryFromPhone } from "./order";
+import {
+  getBossByOutboundCallId,
+  getBossByPhoneNumber,
+  getBossByVapiAssistantId,
+  createOrUpdateWorkOrder,
+  detectCountryFromPhone,
+} from "./order";
 import type { Boss, VapiWebhookPayload } from "./types";
 
 /**
@@ -43,6 +49,15 @@ async function resolveBossForCall(message: VapiWebhookPayload["message"]): Promi
     const byNumber = await getBossByPhoneNumber(dialed);
     if (byNumber) return byNumber;
     console.warn(`[vapi] No boss owns dialed number ${dialed}`);
+  }
+
+  // Outbound emergency calls: the assistant is shared and the dialed number is
+  // the boss's own cell, so the tenant comes from the order the call was
+  // placed for.
+  const callId = message.call?.id ?? null;
+  if (callId) {
+    const byOutbound = await getBossByOutboundCallId(callId);
+    if (byOutbound) return byOutbound;
   }
 
   return null;

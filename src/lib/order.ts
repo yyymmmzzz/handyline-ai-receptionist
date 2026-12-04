@@ -134,6 +134,43 @@ export async function getBossByPhoneNumber(phone: string | null | undefined): Pr
 }
 
 /**
+ * Look up the boss that owns an outbound call.
+ *
+ * The emergency caller assistant is not bound to a tenant in `bosses` — it is
+ * shared — so its events resolve through the work order the call was placed
+ * for. Without this, an emergency call's webhook cannot be attributed and its
+ * events would be dropped.
+ */
+export async function getBossByOutboundCallId(callId: string | null | undefined): Promise<Boss | null> {
+  if (!callId) return null;
+  const supabase = getServiceClient();
+
+  const { data: order, error: orderError } = await supabase
+    .from("work_orders")
+    .select("boss_id")
+    .eq("outbound_call_id", callId)
+    .maybeSingle();
+
+  if (orderError) {
+    console.error(`[order] getBossByOutboundCallId(${callId}) failed:`, orderError);
+    return null;
+  }
+  if (!order?.boss_id) return null;
+
+  const { data: boss, error: bossError } = await supabase
+    .from("bosses")
+    .select("*")
+    .eq("id", order.boss_id)
+    .maybeSingle();
+
+  if (bossError) {
+    console.error(`[order] getBossByOutboundCallId(${callId}) boss lookup failed:`, bossError);
+    return null;
+  }
+  return (boss as Boss) || null;
+}
+
+/**
  * Detect country from a phone number using the dial code prefix.
  * Returns 'US' | 'SG' | 'MY' | 'ID' | null.
  */
