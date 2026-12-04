@@ -13,7 +13,14 @@ import { NextResponse, type NextRequest } from "next/server";
  * (webhook secret, Twilio signature, cron bearer token) and a 307 to a login
  * page would break live calls.
  */
-const PUBLIC_PREFIXES = ["/login", "/auth", "/landing", "/preview"];
+/**
+ * Public paths.
+ *
+ * /reset-password has to be here: the recovery link lands on it BEFORE the
+ * browser has turned the one-time token into a session cookie, so gating it
+ * would bounce every password reset to /login.
+ */
+const PUBLIC_PREFIXES = ["/login", "/auth", "/landing", "/preview", "/reset-password"];
 
 /**
  * Signed in is not enough for these: /test can place a web call against an
