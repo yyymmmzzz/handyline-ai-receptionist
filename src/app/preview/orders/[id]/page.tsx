@@ -26,11 +26,11 @@ const PREVIEW_ORDERS: Record<string, WorkOrder> = {
     summary: "🚨 AC down in 100°F heat — John needs help NOW. 1234 Main St, 77002. Kids at home.",
     vapi_call_id: "seed-preview-1", recording_url: null,
     transcript: [
-      { role: "assistant", text: "Hi, thanks for calling Handy Works Home Services. This call may be recorded for quality. How can I help you today?" },
+      { role: "assistant", text: "Hi, thanks for calling Oak Ridge Home Services. This call may be recorded for quality. How can I help you today?" },
       { role: "user", text: "My AC just stopped working. It's 100 degrees outside and I have two kids at home." },
       { role: "assistant", text: "I understand, that's urgent. Let me have someone call you back in 5 to 15 minutes. Can I get your address and a callback number?" },
       { role: "user", text: "1234 Main Street, 77002. And the number you're calling from is my cell." },
-      { role: "assistant", text: "Got it. I'm flagging this as urgent. Stay safe — Alex will call you back within 15 minutes." },
+      { role: "assistant", text: "Got it. I'm flagging this as urgent. Stay safe — the owner will call you back within 15 minutes." },
     ],
     status: "urgent", confirmed_at: null, callback_initiated_at: null,
     created_at: new Date(NOW - 3 * min).toISOString(),
@@ -49,7 +49,7 @@ const PREVIEW_ORDERS: Record<string, WorkOrder> = {
     summary: "Kitchen drain slow at 5678 Oak Ave, 77006. Sarah available Friday afternoon. Quote: $150–$400 + $89 diagnostic.",
     vapi_call_id: "seed-preview-2", recording_url: null,
     transcript: [
-      { role: "assistant", text: "Hi, thanks for calling Handy Works Home Services. This call may be recorded for quality. How can I help you today?" },
+      { role: "assistant", text: "Hi, thanks for calling Oak Ridge Home Services. This call may be recorded for quality. How can I help you today?" },
       { role: "user", text: "Hi, my kitchen sink is leaking under the cabinet." },
       { role: "assistant", text: "Sorry to hear that. What's your zip code?" },
       { role: "user", text: "77006" },

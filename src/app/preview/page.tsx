@@ -37,11 +37,11 @@ const DEMO_ORDERS: WorkOrder[] = [
     vapi_call_id: "seed-preview-1",
     recording_url: null,
     transcript: [
-      { role: "assistant", text: "Hi, thanks for calling Handy Works Home Services. This call may be recorded for quality. How can I help you today?" },
+      { role: "assistant", text: "Hi, thanks for calling Oak Ridge Home Services. This call may be recorded for quality. How can I help you today?" },
       { role: "user", text: "My AC just stopped working. It's 100 degrees outside and I have two kids at home." },
       { role: "assistant", text: "I understand, that's urgent. Let me have someone call you back in 5 to 15 minutes. Can I get your address and a callback number?" },
       { role: "user", text: "1234 Main Street, 77002. And the number you're calling from is my cell." },
-      { role: "assistant", text: "Got it. I'm flagging this as urgent. Stay safe — Alex will call you back within 15 minutes." },
+      { role: "assistant", text: "Got it. I'm flagging this as urgent. Stay safe — the owner will call you back within 15 minutes." },
     ],
     status: "urgent",
     confirmed_at: null,
@@ -68,7 +68,7 @@ const DEMO_ORDERS: WorkOrder[] = [
     vapi_call_id: "seed-preview-2",
     recording_url: null,
     transcript: [
-      { role: "assistant", text: "Hi, thanks for calling Handy Works Home Services. This call may be recorded for quality. How can I help you today?" },
+      { role: "assistant", text: "Hi, thanks for calling Oak Ridge Home Services. This call may be recorded for quality. How can I help you today?" },
       { role: "user", text: "Hi, my kitchen sink is leaking under the cabinet." },
       { role: "assistant", text: "Sorry to hear that. What's your zip code?" },
       { role: "user", text: "77006" },
@@ -251,10 +251,9 @@ export default function PreviewPage() {
       <div className="mb-6 bg-blue-50 border border-blue-200 rounded-lg p-3 flex items-center gap-3">
         <div className="text-blue-600 text-lg">👀</div>
         <div className="flex-1 text-sm text-blue-900">
-          <strong>Static preview.</strong> This page shows hardcoded demo data — no Supabase or Vapi needed. The real dashboard (/) updates live with actual calls.
-          <div className="mt-1 text-xs text-blue-700">
-            For the live version, set up Supabase and call <code className="bg-blue-100 px-1 rounded">POST /api/dev/seed</code>.
-          </div>
+          <strong>Sample dashboard.</strong> Everything on this page is sample
+          data — no real calls, no real customers, no login needed. Your own
+          dashboard shows your live calls.
         </div>
       </div>
 
