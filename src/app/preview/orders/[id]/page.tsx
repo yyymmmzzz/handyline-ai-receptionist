@@ -189,7 +189,8 @@ export default function PreviewOrderDetailPage() {
       </a>
 
       <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-900">
-        👀 <strong>Static preview.</strong> Buttons below are non-functional. Set up Supabase + Vapi to make this live.
+        👀 <strong>Sample record.</strong> This is sample data and the buttons
+        below do nothing. Your own dashboard shows your live calls.
       </div>
 
       <div className="mt-6 flex items-start justify-between gap-4">
