@@ -50,6 +50,40 @@ const config: Config = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      keyframes: {
+        marquee: {
+          "0%": { transform: "translateX(0)" },
+          "100%": { transform: "translateX(-50%)" },
+        },
+        float: {
+          "0%, 100%": { transform: "translateY(0px)" },
+          "50%": { transform: "translateY(-10px)" },
+        },
+        "pulse-glow": {
+          "0%, 100%": { opacity: "0.35", transform: "scale(1)" },
+          "50%": { opacity: "0.7", transform: "scale(1.08)" },
+        },
+        "bar-wave": {
+          "0%, 100%": { transform: "scaleY(0.3)" },
+          "50%": { transform: "scaleY(1)" },
+        },
+        shimmer: {
+          "0%": { backgroundPosition: "-200% 0" },
+          "100%": { backgroundPosition: "200% 0" },
+        },
+        "caret-blink": {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0" },
+        },
+      },
+      animation: {
+        marquee: "marquee 42s linear infinite",
+        float: "float 7s ease-in-out infinite",
+        "pulse-glow": "pulse-glow 8s ease-in-out infinite",
+        "bar-wave": "bar-wave 1.1s ease-in-out infinite",
+        shimmer: "shimmer 2.6s linear infinite",
+        "caret-blink": "caret-blink 1s steps(2) infinite",
+      },
     },
   },
   plugins: [require("tailwindcss-animate")],

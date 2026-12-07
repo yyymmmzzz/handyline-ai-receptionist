@@ -58,3 +58,65 @@
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
+
+/*
+ * Scroll reveal for the marketing site.
+ *
+ * Elements start hidden and are revealed by an IntersectionObserver in
+ * LandingClient. If scripting never runs, the <noscript> block in the page
+ * forces them visible, and so does prefers-reduced-motion — nobody should
+ * ever be stuck looking at a blank page because an animation did not run.
+ */
+@layer utilities {
+  .reveal {
+    opacity: 0;
+    transform: translateY(28px);
+    transition:
+      opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity, transform;
+  }
+
+  .reveal.is-visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  .reveal-scale {
+    opacity: 0;
+    transform: scale(0.96);
+    transition:
+      opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+      transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .reveal-scale.is-visible {
+    opacity: 1;
+    transform: none;
+  }
+
+  .text-gradient {
+    background: linear-gradient(100deg, #14181a 0%, #14181a 35%, #e87a1e 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .reveal-scale {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .animate-marquee,
+  .animate-float,
+  .animate-pulse-glow,
+  .animate-bar-wave,
+  .animate-shimmer,
+  .animate-caret-blink {
+    animation: none !important;
+  }
+}
